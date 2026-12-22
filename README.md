@@ -8,7 +8,7 @@ This is an independent fork of [micropython-usyslog](https://github.com/kfricke/
 
 ## What you need
 
-- A board whose CircuitPython build includes the [`socketpool`](https://docs.circuitpython.org/en/latest/shared-bindings/socketpool/index.html) module, such as a Raspberry Pi Pico W or an ESP32-S3 board. The module list for your board is on [circuitpython.org](https://circuitpython.org/downloads).
+- A CircuitPython board with a network connection and a socket pool. Boards with built-in Wi-Fi, such as a Raspberry Pi Pico W or an ESP32-S3 board, use the built-in [`socketpool`](https://docs.circuitpython.org/en/latest/shared-bindings/socketpool/index.html) module, as in the example below. Boards that use a separate network chip get a compatible pool from its library, such as `adafruit_esp32spi.adafruit_esp32spi_socketpool`.
 - A syslog server on your network that accepts UDP messages, usually on port 514.
 
 ## Install
@@ -49,7 +49,7 @@ You can also use `with usyslog.UDPClient(...) as log:`, which closes the socket 
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `pool` | required | The `socketpool.SocketPool` to use |
+| `pool` | required | The socket pool to use, such as a `socketpool.SocketPool` |
 | `ip` | `"127.0.0.1"` | Address of the syslog server |
 | `port` | `514` | UDP port of the syslog server |
 | `facility` | `F_USER` | Facility code sent with every message, 0 to 23 |

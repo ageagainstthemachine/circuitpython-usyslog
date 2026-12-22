@@ -6,6 +6,8 @@ Run directly with:  MICROPYPATH=. micropython tests/portable_checks.py
 
 import sys
 
+import usyslog
+
 
 class FakeSocket:
     def __init__(self):
@@ -35,12 +37,6 @@ class FakePool:
     def socket(self, family, kind):
         assert (family, kind) == (self.AF_INET, self.SOCK_DGRAM)
         return FakeSocket()
-
-
-if "socketpool" not in sys.modules:
-    sys.modules["socketpool"] = FakePool
-
-import usyslog  # noqa: E402  (needs the fake socketpool above)
 
 
 class UnixTime:
@@ -157,6 +153,12 @@ def check_address_and_close():
         assert client._sock.sent[0][1] == ("192.0.2.1", 1514)
         assert not client._sock.closed
     assert client._sock.closed
+
+
+def check_socketpool_module_is_not_needed():
+    # Some boards get their pool from a library, such as adafruit_esp32spi.
+    assert "socketpool" not in sys.modules
+    assert not hasattr(usyslog, "socketpool")
 
 
 def check_non_ascii_is_utf8():
