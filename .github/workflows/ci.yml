@@ -62,7 +62,7 @@ jobs:
           persist-credentials: false
       - name: Reuse an earlier build
         id: cache
-        uses: actions/cache@v6.1.0
+        uses: actions/cache/restore@v6.1.0
         with:
           path: ~/circuitpython-unix
           key: circuitpython-unix-${{ runner.os }}-24.04-${{ env.CIRCUITPYTHON }}
@@ -83,5 +83,11 @@ jobs:
           make -C ports/unix VARIANT=coverage -j"$(nproc)"
           mkdir -p ~/circuitpython-unix
           cp ports/unix/build-coverage/micropython ~/circuitpython-unix/
+      - name: Save the build
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ~/circuitpython-unix
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Run the checks
         run: MICROPYPATH=. ~/circuitpython-unix/micropython tests/portable_checks.py

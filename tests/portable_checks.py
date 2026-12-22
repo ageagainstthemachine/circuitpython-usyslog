@@ -43,6 +43,27 @@ if "socketpool" not in sys.modules:
 import usyslog  # noqa: E402  (needs the fake socketpool above)
 
 
+class UnixTime:
+    """The Unix build's clock, with the named fields that real boards provide.
+
+    On a board time.localtime() returns a struct_time; the Unix build returns a tuple.
+    """
+
+    @staticmethod
+    def localtime():
+        now = _unix_time.localtime()
+
+        class Now:
+            tm_mon, tm_mday, tm_hour, tm_min, tm_sec = now[1:6]
+
+        return Now
+
+
+if not hasattr(usyslog.time.localtime(), "tm_mon"):
+    _unix_time = usyslog.time
+    usyslog.time = UnixTime
+
+
 class FakeTime:
     """Stands in for the time module, with a fixed date: Dec 5, 09:08:07."""
 
