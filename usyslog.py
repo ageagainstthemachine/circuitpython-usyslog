@@ -20,8 +20,6 @@ For more information, see RFC 3164 (The BSD Syslog Protocol).
 
 import time
 
-import socketpool
-
 __version__ = "1.0.0.dev0"
 
 # Facility constants (per RFC 3164)
