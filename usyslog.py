@@ -1,4 +1,4 @@
-# circuitpython-usyslog 20250416a
+# circuitpython-usyslog
 # https://github.com/ageagainstthemachine/circuitpython-usyslog
 
 """
@@ -21,6 +21,8 @@ For more information, see RFC 3164 (The BSD Syslog Protocol).
 import time
 
 import socketpool
+
+__version__ = "1.0.0.dev0"
 
 # Facility constants (per RFC 3164)
 F_KERN = 0      # kernel messages
@@ -95,9 +97,10 @@ class SyslogClient:
     builds properly formatted syslog messages according to RFC 3164.
 
     Args:
-        facility (int): The default syslog facility code.
+        facility (int): The default syslog facility code, 0 to 23 (F_ constants).
         tag (str, optional): An application name or identifier (TAG). Default is None.
-        hostname (str, optional): Hostname of the sender. Default is None.
+        hostname (str, optional): Hostname of the sender. Default is None. Set it when using
+            timestamps: servers expect a hostname after the timestamp.
         include_timestamp (bool): If True, include RFC 3164-style timestamp. Default is True.
         raise_errors (bool): If False, network errors while sending are ignored and log()
             returns False. Default is True, which passes the OSError to the caller.
@@ -161,7 +164,10 @@ class SyslogClient:
 
     def log(self, severity, message, tag=None, hostname=None, include_timestamp=None):
         """
-        Send a log message with the specified severity.
+        Send a log message with the specified severity, 0 to 7 (S_ constants).
+
+        Other values are not rejected, but give a wrong facility and severity on
+        the server. Python logging levels (10 to 50) must be converted first.
 
         Optional runtime overrides:
         - tag (str): overrides default tag for this message
@@ -217,7 +223,8 @@ class UDPClient(SyslogClient):
 
     Args:
         pool (socketpool.SocketPool): The socket pool, typically from wifi.radio or esp32spi.
-        ip (str): IP address of the syslog server.
+        ip (str): IP address of the syslog server. Always set this: the default is the
+            device itself, so messages would be lost.
         port (int): UDP port number (default 514).
         facility (int): Syslog facility code.
         tag (str, optional): Optional TAG for the application.

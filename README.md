@@ -1,45 +1,103 @@
 # circuitpython-usyslog
-This CircuitPython module implements a simple syslog client for CircuitPython. Currently only UDP-based remote logging without timestamps is implemented. This is a fork of [micropython-usyslog](https://github.com/kfricke/micropython-usyslog) which has been updated to incorporate changes required for modern CircuitPython usage.
 
-## Features
-- **UDP Transport**: Sends syslog messages over UDP via the CircuitPython-compatible `socketpool` module.
-- **Facility & Severity Constants**: Predefined constants for all standard RFC 3164 facilities (KERN, USER, MAIL, DAEMON, …, LOCAL7) and severities (EMERG, ALERT, CRIT, ERR, WARN, NOTICE, INFO, DEBUG).
-- **RFC 3164-Style Header**: Optional inclusion of a timestamp (`Mmm dd hh:mm:ss`), hostname, and application tag in each message.
-- **Configurable Defaults**: Instantiation parameters allow setting default facility code, program tag, hostname, and whether timestamps are included.
-- **Runtime Overrides**: Per-message overrides for tag, hostname, and timestamp inclusion in the `log()` call.
-- **Convenience Methods**: Shortcut methods (`alert()`, `critical()`, `error()`, `warning()`, `notice()`, `info()`, `debug()`) for each severity level.
-- **Context Manager Support**: The `UDPClient` implements `__enter__`/`__exit__` for use with Python’s `with` statement, ensuring sockets are closed automatically.
-- **Resource Cleanup**: Explicit `close()` method on `UDPClient` to free socket resources when done.
+[![CI](https://github.com/ageagainstthemachine/circuitpython-usyslog/actions/workflows/ci.yml/badge.svg)](https://github.com/ageagainstthemachine/circuitpython-usyslog/actions/workflows/ci.yml)
 
-## Background
-An important part of creating IoT devices is the ability to gain observability through logging. One of the most widely-used methods of collecting logs from network devices is using syslog. This library can help when integrating logging capabilities in CircuitPython creations.
+A small syslog client for CircuitPython. It sends log messages from your device to a syslog server over UDP, so you can see what the device is doing without a serial cable.
 
-## Dependencies
-This module requires use of the [`socketpool`](https://docs.circuitpython.org/en/latest/shared-bindings/socketpool/index.html) library and the [`time`](https://docs.circuitpython.org/en/latest/shared-bindings/time/) module in CircuitPython for timestamp generation.
+This is an independent fork of [micropython-usyslog](https://github.com/kfricke/micropython-usyslog), changed to work with CircuitPython. It does not run on MicroPython.
 
-## Requirements
-In order to use this module, a remote syslog server is also necessary to accept remote messages.
+## What you need
 
-## API Reference
+- A board whose CircuitPython build includes the [`socketpool`](https://docs.circuitpython.org/en/latest/shared-bindings/socketpool/index.html) module, such as a Raspberry Pi Pico W or an ESP32-S3 board. The module list for your board is on [circuitpython.org](https://circuitpython.org/downloads).
+- A syslog server on your network that accepts UDP messages, usually on port 514.
 
-### Facility Constants (RFC 3164)
-- `F_KERN`, `F_USER`, `F_MAIL`, `F_DAEMON`, `F_AUTH`, `F_SYSLOG`, `F_LPR`, `F_NEWS`,
-  `F_UUCP`, `F_CRON`, `F_AUTHPRIV`, `F_FTP`, `F_NTP`, `F_AUDIT`, `F_ALERT`, `F_CLOCK`,
-  `F_LOCAL0`-`F_LOCAL7`
+## Install
 
-### Severity Constants (RFC 3164)
-- `S_EMERG`, `S_ALERT`, `S_CRIT`, `S_ERR`, `S_WARN`, `S_NOTICE`, `S_INFO`, `S_DEBUG`
+Copy `usyslog.py` into the `lib` folder on your `CIRCUITPY` drive.
+
+## Example
+
+```python
+import socketpool
+import usyslog
+import wifi
+
+wifi.radio.connect("my-network", "my-password")
+pool = socketpool.SocketPool(wifi.radio)
+
+log = usyslog.UDPClient(pool, "192.168.1.10", hostname="greenhouse", tag="sensors")
+log.info("Started")
+log.warning("Battery low")
+log.log(usyslog.S_ERR, "Pump failed", tag="pump")
+log.close()
+```
+
+The server receives lines such as `<14>Dec  5 09:08:07 greenhouse sensors: Started`.
+
+You can also use `with usyslog.UDPClient(...) as log:`, which closes the socket for you.
+
+## Recommended settings
+
+- **Always pass the server's address.** The default, `127.0.0.1`, is the device itself, so messages would be lost without an error.
+- **Set both `hostname` and `tag`.** The syslog format expects a hostname after the timestamp. Without one, a strict server can mistake the first word of your message for the hostname.
+- **Set the clock, or turn timestamps off.** Timestamps come from the device's clock, which is wrong after power-up until you set it, for example with [`adafruit_ntp`](https://docs.circuitpython.org/projects/ntp/en/latest/). With `include_timestamp=False`, most servers use the time the message arrived.
+- **Decide what happens when the network drops.** By default a failed send raises `OSError`, which stops your program unless you catch it. Pass `raise_errors=False` to carry on instead.
+
+## Reference
+
+### `UDPClient(pool, ip, port, ...)`
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `pool` | required | The `socketpool.SocketPool` to use |
+| `ip` | `"127.0.0.1"` | Address of the syslog server |
+| `port` | `514` | UDP port of the syslog server |
+| `facility` | `F_USER` | Facility code sent with every message, 0 to 23 |
+| `tag` | `None` | Name of your program |
+| `hostname` | `None` | Name of your device |
+| `include_timestamp` | `True` | Start messages with the device's date and time |
+| `raise_errors` | `True` | Raise `OSError` when a send fails; if `False`, `log()` returns `False` |
+| `max_length` | `None` | Cut packets to this many bytes, header included. RFC 3164 allows 1024 |
+
+Creating the client looks up the server's address and opens the socket. Errors at that point are always raised.
+
+### Methods
+
+- `log(severity, message, tag=None, hostname=None, include_timestamp=None)` sends one message. The last three replace the client's settings for that message only. It returns `True` once the message is handed to the network.
+- `emergency()`, `alert()`, `critical()`, `error()`, `warning()`, `notice()`, `info()` and `debug()` take a message and the same optional settings as `log()`.
+- `close()` closes the socket.
+
+Line breaks and other control characters are sent as visible text such as `\n`, so one message always stays one log entry. Tabs are kept.
+
+### Severities
+
+`S_EMERG` (0), `S_ALERT` (1), `S_CRIT` (2), `S_ERR` (3), `S_WARN` (4), `S_NOTICE` (5), `S_INFO` (6), `S_DEBUG` (7)
+
+Values outside 0 to 7 are not rejected, but the server will show the wrong facility and severity. Python `logging` levels (10 to 50) are a different scale, so convert them first.
+
+### Facilities
+
+`F_KERN` (0), `F_USER` (1), `F_MAIL` (2), `F_DAEMON` (3), `F_AUTH` (4), `F_SYSLOG` (5), `F_LPR` (6), `F_NEWS` (7), `F_UUCP` (8), `F_CRON` (9), `F_AUTHPRIV` (10), `F_FTP` (11), `F_NTP` (12), `F_AUDIT` (13), `F_ALERT` (14), `F_CLOCK` (15), `F_LOCAL0` to `F_LOCAL7` (16 to 23)
 
 ## Limitations
-- No TCP transport or acknowledgment of receipt.
-- Structured data (RFC 5424) is not supported.
-- Timestamps are local and require a synchronized RTC or NTP on the device.
 
-## Reference Material
-- **RFC 3164**: The BSD Syslog Protocol
-- **CircuitPython `socketpool`** documentation
-- **CircuitPython `time`** documentation
+- UDP only. Messages are not encrypted, and there is no confirmation that they arrived.
+- Uses the older [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164) format. RFC 5424 structured data is not supported.
 
-## Disclaimer
-This library is probably unstable and full of bugs. Like everything else on the internet, run/use at your own risk.
+## Development
 
+The tests run on your PC with [uv](https://docs.astral.sh/uv/):
+
+```
+uv sync
+uv run ruff check .
+uv run pytest
+```
+
+CI also compiles the library for CircuitPython 9.x, 10.x and 11.x, and runs `tests/portable_checks.py` inside CircuitPython itself. It does not test real Wi-Fi hardware.
+
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). To release, the maintainer sets the version in both `usyslog.py` and `pyproject.toml`, updates the changelog, and publishes a GitHub release by hand.
+
+## License
+
+MIT. Copyright (c) 2016 Kai Fricke. See [LICENSE](LICENSE).

@@ -1,7 +1,7 @@
 # Development tooling only. On a device, copy usyslog.py to CIRCUITPY/lib.
 [project]
 name = "circuitpython-usyslog"
-version = "0.0.0"
+version = "1.0.0.dev0"  # keep equal to __version__ in usyslog.py
 description = "A simple UDP syslog client for CircuitPython"
 readme = "README.md"
 license = "MIT"
