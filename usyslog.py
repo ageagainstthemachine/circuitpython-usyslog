@@ -19,6 +19,7 @@ For more information, see RFC 3164 (The BSD Syslog Protocol).
 """
 
 import time
+
 import socketpool
 
 # Facility constants (per RFC 3164)
@@ -62,7 +63,7 @@ class SyslogClient:
     """
     Base class for syslog clients. Provides log level methods and
     builds properly formatted syslog messages according to RFC 3164.
-    
+
     Args:
         facility (int): The default syslog facility code.
         tag (str, optional): An application name or identifier (TAG). Default is None.
