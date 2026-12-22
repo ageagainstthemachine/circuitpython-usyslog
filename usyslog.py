@@ -69,12 +69,18 @@ class SyslogClient:
         tag (str, optional): An application name or identifier (TAG). Default is None.
         hostname (str, optional): Hostname of the sender. Default is None.
         include_timestamp (bool): If True, include RFC 3164-style timestamp. Default is True.
+        raise_errors (bool): If False, network errors while sending are ignored and log()
+            returns False. Default is True, which passes the OSError to the caller.
+
+    To add another transport, subclass this and set self._sock and self._addr.
     """
-    def __init__(self, facility=F_USER, tag=None, hostname=None, include_timestamp=True):
+    def __init__(self, facility=F_USER, tag=None, hostname=None, include_timestamp=True,
+                 raise_errors=True):
         self._facility = facility
         self._tag = tag
         self._hostname = hostname
         self._include_timestamp = include_timestamp
+        self._raise_errors = raise_errors
 
     def _format_timestamp(self):
         """Returns a timestamp string in RFC 3164 format: 'Mmm dd hh:mm:ss'"""
@@ -127,31 +133,45 @@ class SyslogClient:
         - tag (str): overrides default tag for this message
         - hostname (str): overrides default hostname for this message
         - include_timestamp (bool): whether to include timestamp for this message
+
+        Returns True if the message was handed to the network. UDP cannot confirm
+        that the server received it.
         """
+        if not hasattr(self, "_sock"):
+            raise NotImplementedError("SyslogClient cannot send; use UDPClient")
         data = self._build_message(severity, message, tag, hostname, include_timestamp)
-        self._sock.sendto(data.encode(), self._addr)
+        try:
+            self._sock.sendto(data.encode(), self._addr)
+        except OSError:
+            if self._raise_errors:
+                raise
+            return False
+        return True
 
-    # Common severity-level shortcuts
-    def alert(self, msg):
-        self.log(S_ALERT, msg)
+    # Common severity-level shortcuts. Each accepts the same overrides as log().
+    def emergency(self, msg, **overrides):
+        return self.log(S_EMERG, msg, **overrides)
 
-    def critical(self, msg):
-        self.log(S_CRIT, msg)
+    def alert(self, msg, **overrides):
+        return self.log(S_ALERT, msg, **overrides)
 
-    def error(self, msg):
-        self.log(S_ERR, msg)
+    def critical(self, msg, **overrides):
+        return self.log(S_CRIT, msg, **overrides)
 
-    def warning(self, msg):
-        self.log(S_WARN, msg)
+    def error(self, msg, **overrides):
+        return self.log(S_ERR, msg, **overrides)
 
-    def notice(self, msg):
-        self.log(S_NOTICE, msg)
+    def warning(self, msg, **overrides):
+        return self.log(S_WARN, msg, **overrides)
 
-    def info(self, msg):
-        self.log(S_INFO, msg)
+    def notice(self, msg, **overrides):
+        return self.log(S_NOTICE, msg, **overrides)
 
-    def debug(self, msg):
-        self.log(S_DEBUG, msg)
+    def info(self, msg, **overrides):
+        return self.log(S_INFO, msg, **overrides)
+
+    def debug(self, msg, **overrides):
+        return self.log(S_DEBUG, msg, **overrides)
 
 class UDPClient(SyslogClient):
     """
@@ -166,10 +186,13 @@ class UDPClient(SyslogClient):
         tag (str, optional): Optional TAG for the application.
         hostname (str, optional): Optional hostname string to include.
         include_timestamp (bool): Whether to prepend a timestamp.
+        raise_errors (bool): If False, ignore network errors while sending. Errors while
+            creating the client (such as a failed DNS lookup) are always raised.
     """
     def __init__(self, pool, ip='127.0.0.1', port=514,
-                 facility=F_USER, tag=None, hostname=None, include_timestamp=True):
-        super().__init__(facility, tag, hostname, include_timestamp)
+                 facility=F_USER, tag=None, hostname=None, include_timestamp=True,
+                 raise_errors=True):
+        super().__init__(facility, tag, hostname, include_timestamp, raise_errors)
         self._pool = pool
         self._addr = pool.getaddrinfo(ip, port)[0][-1]
         self._sock = self._pool.socket(pool.AF_INET, self._pool.SOCK_DGRAM)

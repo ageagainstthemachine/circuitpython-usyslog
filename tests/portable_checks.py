@@ -143,12 +143,12 @@ def check_real_clock_timestamp_shape():
 
 
 def check_shortcut_severities():
-    names = ["alert", "critical", "error", "warning", "notice", "info", "debug"]
+    names = ["emergency", "alert", "critical", "error", "warning", "notice", "info", "debug"]
     client = make_client(include_timestamp=False)
     for name in names:
         getattr(client, name)("x")
-    # Facility USER is 1, so priorities start at 8; alert is severity 1.
-    assert sent(client) == [("<%d>x" % (8 + n)).encode() for n in range(1, 8)]
+    # Facility USER is 1, so priorities start at 8.
+    assert sent(client) == [("<%d>x" % (8 + n)).encode() for n in range(8)]
 
 
 def check_address_and_close():
@@ -170,6 +170,46 @@ def check_send_errors_reach_the_caller_by_default():
     client = make_client()
     client._sock.error = OSError(113)
     raises(OSError, client.info, "x")
+
+
+def check_send_errors_can_be_ignored():
+    client = make_client(raise_errors=False)
+    assert client.info("x") is True
+    client._sock.error = OSError(113)
+    assert client.info("x") is False
+    # Only network errors are ignored; mistakes in the calling code still show.
+    client._sock.error = TypeError("bad argument")
+    raises(TypeError, client.info, "x")
+
+
+def check_shortcuts_accept_overrides():
+    client = make_client(tag="app")
+    client.error("x", tag="t", hostname="h", include_timestamp=False)
+    assert sent(client) == [b"<11>h t: x"]
+
+
+def check_base_class_cannot_send():
+    error = raises(NotImplementedError, usyslog.SyslogClient().info, "x")
+    assert "UDPClient" in str(error)
+
+
+def check_existing_subclasses_keep_working():
+    class OwnTransport(usyslog.SyslogClient):
+        def __init__(self):
+            super().__init__(include_timestamp=False)
+            self._sock = FakeSocket()
+            self._addr = ("192.0.2.1", 514)
+
+    class OwnLog(usyslog.SyslogClient):
+        def log(self, severity, message):
+            self.last = (severity, message)
+
+    client = OwnTransport()
+    client.info("x")
+    assert sent(client) == [b"<14>x"]
+    client = OwnLog()
+    client.info("x")
+    assert client.last == (usyslog.S_INFO, "x")
 
 
 def check_logging_levels_are_accepted_as_severity():
