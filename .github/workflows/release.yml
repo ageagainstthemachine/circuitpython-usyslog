@@ -1,0 +1,118 @@
+# Publishes the version set in usyslog.py as a GitHub release, after a person approves it.
+#
+# The "publish" job waits for approval because of the "release" environment
+# (Settings > Environments). The person approving sees the release notes first, in the
+# run's summary. See "Releasing" in the README.
+name: Release
+
+run-name: ${{ inputs.rehearsal && 'Release rehearsal (publishes nothing)' || 'Release' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      rehearsal:
+        description: "Rehearsal: go through every step, but publish nothing"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release
+
+jobs:
+  prepare:
+    name: Check and prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read   # read the environment's approval rule
+      checks: read    # read the CI result
+      contents: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that this commit can be released
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+
+          [ "$GITHUB_REF" = "refs/heads/master" ] || fail "Releases are only made from master."
+
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' usyslog.py)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "'$version' in usyslog.py is not a release version such as 1.2.3."
+          grep -q "^version = \"$version\"" pyproject.toml || fail "pyproject.toml has a different version."
+
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/release" \
+            --jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length')
+          [ "$reviewers" -gt 0 ] || fail "The release environment does not require approval."
+
+          ci=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=CI%20passed" \
+            --jq '.check_runs[0].conclusion // "missing"')
+          [ "$ci" = "success" ] || fail "CI has not passed on this commit (result: $ci)."
+
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$version" --jq '.[].ref')
+          if grep -qxF "refs/tags/$version" <<< "$tags"; then
+            [ "$REHEARSAL" = "true" ] || fail "Version $version has already been released."
+            echo "::notice::Version $version is already released, so this only works as a rehearsal."
+          fi
+
+          mkdir release
+          cp usyslog.py LICENSE release/
+          {
+            echo "**Install:** download \`usyslog.py\` below and copy it into the \`lib\` folder on your \`CIRCUITPY\` drive. See the [README](https://github.com/$GITHUB_REPOSITORY/blob/$version/README.md) for an example."
+            echo
+            awk -v heading="## $version" '
+              index($0, heading " ") == 1 || $0 == heading { found = 1; next }
+              /^## / { found = 0 }
+              found' CHANGELOG.md > changes.md
+            cat changes.md
+          } > release/notes.md
+          grep -q '[^[:space:]]' changes.md || fail "CHANGELOG.md has no entry for $version."
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          {
+            [ "$REHEARSAL" = "true" ] && echo "> **Rehearsal: approving this publishes nothing.**" && echo
+            echo "# Waiting for approval: $version"
+            echo "Commit \`$GITHUB_SHA\`. Release notes:"
+            echo
+            cat release/notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release
+          path: release/
+
+  publish:
+    name: Publish
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release  # waits here until a person approves
+    permissions:
+      contents: write
+    steps:
+      # The same files that were prepared before approval.
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if [ "$REHEARSAL" = "true" ]; then
+            echo "::notice::Rehearsal finished. $VERSION would have been published here."
+            exit 0
+          fi
+          gh release create "$VERSION" release/usyslog.py release/LICENSE \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$VERSION" --notes-file release/notes.md --latest
