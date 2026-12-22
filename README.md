@@ -96,7 +96,17 @@ uv run pytest
 
 CI also compiles the library for CircuitPython 9.x, 10.x and 11.x, and runs `tests/portable_checks.py` inside CircuitPython itself. It does not test real Wi-Fi hardware.
 
-Changes are listed in [CHANGELOG.md](CHANGELOG.md). To release, the maintainer sets the version in both `usyslog.py` and `pyproject.toml`, updates the changelog, and publishes a GitHub release by hand.
+Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+### Releasing
+
+A person must approve every release:
+
+1. In a pull request, set the version in `usyslog.py` and `pyproject.toml`, run `uv lock`, and add a dated entry for that version to the changelog.
+2. After merging, once CI has passed on `master`, open **Actions → Release → Run workflow**. It checks the version, changelog and CI result, then stops.
+3. Read the release notes in the run's summary, then choose **Review deployments** to approve or reject. Nothing is published before approval.
+
+Tick **Rehearsal** to try this without publishing anything.
 
 ## License
 
