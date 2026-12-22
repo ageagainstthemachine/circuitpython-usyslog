@@ -212,6 +212,44 @@ def check_existing_subclasses_keep_working():
     assert client.last == (usyslog.S_INFO, "x")
 
 
+def check_control_characters_are_escaped():
+    client = make_client(include_timestamp=False)
+    client.info("a\r\n<0>forged\x00\x1b\x7f")
+    client.info("tab\tand back\\slash stay")
+    client.info("x", tag="t\n", hostname="h\n")
+    assert sent(client) == [
+        b"<14>a\\r\\n<0>forged\\x00\\x1b\\x7f",
+        b"<14>tab\tand back\\slash stay",
+        b"<14>h\\n t\\n: x",
+    ], sent(client)
+
+
+def check_messages_that_are_not_text():
+    client = make_client(include_timestamp=False)
+    for value in (42, None, OSError(5)):
+        client.info(value)
+    assert sent(client) == [("<14>" + str(v)).encode() for v in (42, None, OSError(5))]
+
+
+def check_max_length():
+    client = make_client(include_timestamp=False)
+    client.info("x" * 5000)
+    assert len(sent(client)[0]) == 5004  # no limit unless asked for
+    client = make_client(include_timestamp=False, max_length=1024)
+    client.info("x" * 1020)
+    client.info("x" * 1021)
+    assert [len(data) for data in sent(client)] == [1024, 1024]
+
+
+def check_max_length_keeps_utf8_characters_whole():
+    text = "a\u00b0\u20ac"  # 1, 2 and 3 bytes long, after the 4-byte "<14>"
+    whole = ("<14>" + text).encode()
+    for limit, kept in ((4, 4), (5, 5), (6, 5), (7, 7), (8, 7), (9, 7), (10, 10), (11, 10)):
+        client = make_client(include_timestamp=False, max_length=limit)
+        client.info(text)
+        assert sent(client) == [whole[:kept]], (limit, sent(client))
+
+
 def check_logging_levels_are_accepted_as_severity():
     # circuitpython-escpos-server passes Python logging levels (10 to 50).
     client = make_client(include_timestamp=False)

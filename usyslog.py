@@ -59,6 +59,36 @@ S_NOTICE = 5
 S_INFO = 6
 S_DEBUG = 7
 
+def _escape(value):
+    """Returns value as text with control characters (except tab) made visible.
+
+    Without this, a line break in a message could pass for a second log entry.
+    """
+    text = str(value)
+    for char in text:
+        if (char < " " and char != "\t") or char == "\x7f":
+            break
+    else:
+        return text  # nothing to escape, so no copy is made
+    parts = []
+    for char in text:
+        if char == "\n":
+            char = "\\n"
+        elif char == "\r":
+            char = "\\r"
+        elif (char < " " and char != "\t") or char == "\x7f":
+            char = f"\\x{ord(char):02x}"
+        parts.append(char)
+    return "".join(parts)
+
+def _truncate(data, limit):
+    """Returns at most limit bytes of data, without splitting a UTF-8 character."""
+    if len(data) <= limit:
+        return data
+    while limit > 0 and data[limit] & 0xC0 == 0x80:
+        limit -= 1
+    return data[:limit]
+
 class SyslogClient:
     """
     Base class for syslog clients. Provides log level methods and
@@ -71,16 +101,19 @@ class SyslogClient:
         include_timestamp (bool): If True, include RFC 3164-style timestamp. Default is True.
         raise_errors (bool): If False, network errors while sending are ignored and log()
             returns False. Default is True, which passes the OSError to the caller.
+        max_length (int, optional): Cut packets to this many bytes, header included.
+            RFC 3164 allows 1024. Default is None (no limit).
 
     To add another transport, subclass this and set self._sock and self._addr.
     """
     def __init__(self, facility=F_USER, tag=None, hostname=None, include_timestamp=True,
-                 raise_errors=True):
+                 raise_errors=True, max_length=None):
         self._facility = facility
         self._tag = tag
         self._hostname = hostname
         self._include_timestamp = include_timestamp
         self._raise_errors = raise_errors
+        self._max_length = max_length
 
     def _format_timestamp(self):
         """Returns a timestamp string in RFC 3164 format: 'Mmm dd hh:mm:ss'"""
@@ -110,13 +143,14 @@ class SyslogClient:
 
         actual_hostname = hostname if hostname is not None else self._hostname
         if actual_hostname:
-            header_parts.append(actual_hostname)
+            header_parts.append(_escape(actual_hostname))
 
         header = " ".join(header_parts)
 
+        message = _escape(message)
         actual_tag = tag if tag is not None else self._tag
         if actual_tag:
-            formatted_msg = f"{actual_tag}: {message}"
+            formatted_msg = f"{_escape(actual_tag)}: {message}"
         else:
             formatted_msg = message
 
@@ -140,8 +174,11 @@ class SyslogClient:
         if not hasattr(self, "_sock"):
             raise NotImplementedError("SyslogClient cannot send; use UDPClient")
         data = self._build_message(severity, message, tag, hostname, include_timestamp)
+        data = data.encode()
+        if self._max_length is not None:
+            data = _truncate(data, self._max_length)
         try:
-            self._sock.sendto(data.encode(), self._addr)
+            self._sock.sendto(data, self._addr)
         except OSError:
             if self._raise_errors:
                 raise
@@ -188,11 +225,13 @@ class UDPClient(SyslogClient):
         include_timestamp (bool): Whether to prepend a timestamp.
         raise_errors (bool): If False, ignore network errors while sending. Errors while
             creating the client (such as a failed DNS lookup) are always raised.
+        max_length (int, optional): Cut packets to this many bytes (default: no limit).
     """
     def __init__(self, pool, ip='127.0.0.1', port=514,
                  facility=F_USER, tag=None, hostname=None, include_timestamp=True,
-                 raise_errors=True):
-        super().__init__(facility, tag, hostname, include_timestamp, raise_errors)
+                 raise_errors=True, max_length=None):
+        super().__init__(facility, tag, hostname, include_timestamp, raise_errors,
+                         max_length)
         self._pool = pool
         self._addr = pool.getaddrinfo(ip, port)[0][-1]
         self._sock = self._pool.socket(pool.AF_INET, self._pool.SOCK_DGRAM)
