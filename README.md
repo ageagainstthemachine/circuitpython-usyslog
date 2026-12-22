@@ -13,7 +13,7 @@ This is an independent fork of [micropython-usyslog](https://github.com/kfricke/
 
 ## Install
 
-Copy `usyslog.py` into the `lib` folder on your `CIRCUITPY` drive.
+Download `usyslog.py` from the [latest release](https://github.com/ageagainstthemachine/circuitpython-usyslog/releases/latest) and copy it into the `lib` folder on your `CIRCUITPY` drive.
 
 ## Example
 
